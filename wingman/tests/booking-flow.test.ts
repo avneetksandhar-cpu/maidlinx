@@ -38,7 +38,7 @@ function event(partial: Partial<PublicEvent>): PublicEvent {
     imageUrl: null,
     imageAttribution: null,
     ...partial,
-  };
+  } as PublicEvent;
 }
 
 describe("booking flow ranking", () => {

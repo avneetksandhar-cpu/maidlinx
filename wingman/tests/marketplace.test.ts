@@ -18,6 +18,7 @@ import { canPublishWingman, canSetVerified, emptyChecklist } from "@/lib/marketp
 import { applyStripeWebhookEvent } from "@/lib/payments/webhook";
 import { readStripeEnv } from "@/lib/payments/env";
 import { MIN_BOOKING_CENTS } from "@/lib/marketplace/constants";
+import type { PublicEvent } from "@/lib/marketplace/queries";
 
 describe("product roles", () => {
   it("maps Sprint 1 roles without renaming the database", () => {
@@ -203,11 +204,11 @@ describe("backup listing picker", () => {
       { ...base, id: "1", externalId: "a", name: "Primary Night", venueName: "Venue A", localDate: "2026-09-08" },
       { ...base, id: "2", externalId: "b", name: "Backup Night", venueName: "Venue B", localDate: "2026-09-09" },
     ];
-    const backup = chooseBackupEvent(events, { id: "1", venueName: "Venue A" });
+    const backup = chooseBackupEvent(events as PublicEvent[], { id: "1", venueName: "Venue A" });
     expect(backup?.name).toBe("Backup Night");
     expect(backup?.partnershipClaimed).toBe(false);
     expect(backup?.estimateNote.toLowerCase()).toMatch(/estimate/);
-    expect(chooseBackupEvent(events.slice(0, 1), { id: "1" })).toBeNull();
+    expect(chooseBackupEvent((events as PublicEvent[]).slice(0, 1), { id: "1" })).toBeNull();
   });
 });
 

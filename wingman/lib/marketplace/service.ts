@@ -11,14 +11,36 @@ import {
 import { assertTransition, paymentUnlocked } from "@/lib/marketplace/request-machine";
 import { computeQuoteTotal, meetsMinimumBooking, offerIsBookable } from "@/lib/marketplace/offers";
 import { canSetVerified, emptyChecklist, type VerificationChecklist } from "@/lib/marketplace/verification";
+import { wallTimeInZoneToUtc } from "@/lib/events/timezone";
 import { parseLocalTime, type ImportedEventRow } from "@/lib/marketplace/event-import";
 import { normalizeInterest, type InterestInput } from "@/lib/marketplace/interest";
 import { getSql } from "@/lib/neon";
+import { CUSTOMER_CATALOG_PLACE_CATEGORIES } from "@/lib/places/catalog";
 
 export async function listPublicEvents() {
   const sql = getSql();
   const rows = (await sql`
-    SELECT e.*, v.name AS venue_name, s.slug AS source_slug, s.name AS source_name,
+    SELECT e.*, v.name AS venue_name, v.place_category AS place_category,
+      v.directory_active AS venue_directory_active,
+      CASE
+        WHEN COALESCE(v.image_review_required, false) = false
+          AND v.hero_photo_url IS NOT NULL
+          AND btrim(v.hero_photo_url) <> ''
+          AND v.hero_photo_url !~* '^data:'
+          AND v.hero_photo_url !~* '(liv\.jpg|e11even\.jpg)'
+        THEN v.hero_photo_url
+        ELSE NULL
+      END AS venue_photo_url,
+      CASE
+        WHEN COALESCE(v.image_review_required, false) = false
+          AND v.hero_photo_url IS NOT NULL
+          AND btrim(v.hero_photo_url) <> ''
+          AND v.hero_photo_url !~* '^data:'
+          AND v.hero_photo_url !~* '(liv\.jpg|e11even\.jpg)'
+        THEN v.image_attribution
+        ELSE NULL
+      END AS venue_photo_attribution,
+      s.slug AS source_slug, s.name AS source_name,
       EXISTS (
         SELECT 1 FROM wingman_event_offers o
         WHERE o.event_id = e.id AND o.bookable = true
@@ -28,6 +50,8 @@ export async function listPublicEvents() {
     JOIN venues v ON v.id = e.venue_id
     LEFT JOIN event_sources s ON s.id = e.primary_source_id
     WHERE e.discovery_status IN ('discovery_ready', 'bookable')
+      AND COALESCE(v.directory_active, true) = true
+      AND v.archived_at IS NULL
       AND COALESCE(e.is_test_fixture, false) = false
       AND e.import_status = 'approved'
       AND e.stale = false
@@ -35,6 +59,7 @@ export async function listPublicEvents() {
       AND e.merged_into_id IS NULL
       AND e.booking_status <> 'CANCELLED'
       AND COALESCE(e.ends_at, e.starts_at) + interval '6 hours' > now()
+      AND v.place_category = ANY(${CUSTOMER_CATALOG_PLACE_CATEGORIES})
     ORDER BY e.local_date ASC, e.name ASC
   `) as Array<Record<string, unknown>>;
   return rows;
@@ -43,7 +68,33 @@ export async function listPublicEvents() {
 export async function getPublicEvent(id: string) {
   const sql = getSql();
   const rows = (await sql`
-    SELECT e.*, v.name AS venue_name, s.slug AS source_slug, s.name AS source_name,
+    SELECT e.*, v.name AS venue_name, v.place_category AS place_category,
+      v.directory_active AS venue_directory_active,
+      COALESCE(v.archived_at IS NULL, true) AS venue_not_archived,
+      CASE
+        WHEN COALESCE(v.image_review_required, false) = false
+          AND v.hero_photo_url IS NOT NULL
+          AND btrim(v.hero_photo_url) <> ''
+          AND v.hero_photo_url !~* '^data:'
+          AND v.hero_photo_url !~* '(liv\.jpg|e11even\.jpg)'
+        THEN v.hero_photo_url
+        ELSE NULL
+      END AS venue_photo_url,
+      CASE
+        WHEN COALESCE(v.image_review_required, false) = false
+          AND v.hero_photo_url IS NOT NULL
+          AND btrim(v.hero_photo_url) <> ''
+          AND v.hero_photo_url !~* '^data:'
+          AND v.hero_photo_url !~* '(liv\.jpg|e11even\.jpg)'
+        THEN v.image_attribution
+        ELSE NULL
+      END AS venue_photo_attribution,
+      s.slug AS source_slug, s.name AS source_name,
+      v.age_requirement AS venue_age_requirement,
+      v.content_status AS venue_content_status,
+      v.latitude AS venue_latitude,
+      v.longitude AS venue_longitude,
+      v.address AS venue_address,
       EXISTS (
         SELECT 1 FROM wingman_event_offers o
         WHERE o.event_id = e.id AND o.bookable = true
@@ -54,6 +105,13 @@ export async function getPublicEvent(id: string) {
     LEFT JOIN event_sources s ON s.id = e.primary_source_id
     WHERE (e.id::text = ${id} OR e.external_id = ${id})
       AND COALESCE(e.is_test_fixture, false) = false
+      AND e.hidden_at IS NULL
+      AND e.merged_into_id IS NULL
+      AND e.stale = false
+      AND e.booking_status <> 'CANCELLED'
+      AND COALESCE(v.directory_active, true) = true
+      AND v.archived_at IS NULL
+      AND v.place_category = ANY(${CUSTOMER_CATALOG_PLACE_CATEGORIES})
     LIMIT 1
   `) as Array<Record<string, unknown>>;
   return rows[0] ?? null;
@@ -81,6 +139,8 @@ export async function listPublicWingmen() {
     FROM wingmen
     WHERE verification_status = 'verified'
       AND COALESCE(is_test_fixture, false) = false
+      AND COALESCE(public_hidden, false) = false
+      AND suspended_at IS NULL
       AND NOT ('operator_slot' = ANY(specialties))
     ORDER BY display_name
   `) as Array<Record<string, unknown>>;
@@ -109,7 +169,7 @@ export async function createRequest(
     const event = await getPublicEvent(input.eventId);
     if (!event) throw new Error("Event not found.");
     if (!event.has_bookable_offer) {
-      throw new Error("This event is discovery-only. Use Plan My Night or view the official event.");
+      throw new Error("This event is discovery-only. Browse Discover or view the official event.");
     }
   }
 
@@ -342,7 +402,19 @@ export async function confirmPaidRequest(client: PoolClient, requestId: string, 
   );
   const row = current.rows[0];
   if (!row) throw new Error("Request not found.");
-  if (row.status === "confirmed" || row.status === "paid" || row.status === "in_progress" || row.status === "completed") {
+  // Any status at or past payment means this payment was already applied (Stripe can send both
+  // checkout.session.completed and async_payment_succeeded). Treat as a no-op, not an error.
+  const alreadyApplied: RequestStatus[] = [
+    "paid",
+    "awaiting_wingman_assignment",
+    "wingman_assigned",
+    "confirmed",
+    "in_progress",
+    "completed",
+    "refunded",
+    "disputed",
+  ];
+  if (alreadyApplied.includes(row.status)) {
     return { duplicate: true as const };
   }
   if (row.status === "accepted" || row.status === "draft") {
@@ -361,9 +433,10 @@ export async function confirmPaidRequest(client: PoolClient, requestId: string, 
     `UPDATE booking_requests SET status = 'paid', updated_at = now() WHERE id = $1`,
     [requestId],
   );
-  assertTransition("paid", "confirmed");
+  // Stay paid / awaiting assignment — never mark venue-confirmed on payment alone.
+  assertTransition("paid", "awaiting_wingman_assignment");
   await client.query(
-    `UPDATE booking_requests SET status = 'confirmed', updated_at = now() WHERE id = $1`,
+    `UPDATE booking_requests SET status = 'awaiting_wingman_assignment', updated_at = now() WHERE id = $1`,
     [requestId],
   );
 
@@ -378,8 +451,11 @@ export async function confirmPaidRequest(client: PoolClient, requestId: string, 
   );
   const booking = await client.query<{ id: string }>(
     `INSERT INTO bookings (request_id, quote_id, customer_id, wingman_id, event_id, status, night_pass_code, confirmed_at, is_test_fixture)
-     VALUES ($1, $2, $3, $4, $5, 'confirmed', $6, now(), $7)
-     ON CONFLICT (request_id) DO UPDATE SET status = 'confirmed', confirmed_at = now()
+     VALUES ($1, $2, $3, $4, $5, 'pending', $6, NULL, $7)
+     ON CONFLICT (request_id) DO UPDATE SET
+       status = CASE WHEN bookings.status = 'confirmed' THEN bookings.status ELSE 'pending' END,
+       wingman_id = COALESCE(bookings.wingman_id, EXCLUDED.wingman_id),
+       night_pass_code = COALESCE(bookings.night_pass_code, EXCLUDED.night_pass_code)
      RETURNING id`,
     [
       requestId,
@@ -396,8 +472,8 @@ export async function confirmPaidRequest(client: PoolClient, requestId: string, 
     entityType: "booking_request",
     entityId: requestId,
     action: "payment_confirmed",
-    toState: "confirmed",
-    payload: { paymentIntentId, bookingId: booking.rows[0].id },
+    toState: "awaiting_wingman_assignment",
+    payload: { paymentIntentId, bookingId: booking.rows[0].id, fulfillmentPending: true },
   });
   return { duplicate: false as const, bookingId: booking.rows[0].id, nightPassCode: pass };
 }
@@ -611,12 +687,17 @@ export async function importDiscoveryEvents(user: AuthUser, events: ImportedEven
         venueIds.set(event.venue, venueId);
       }
       const time = parseLocalTime(event.startTime);
-      const startsAt = `${event.eventDate}T${String(time.hour).padStart(2, "0")}:${String(time.minute).padStart(2, "0")}:00-04:00`;
+      const hh = String(time.hour).padStart(2, "0");
+      const mm = String(time.minute).padStart(2, "0");
+      const utcStart = wallTimeInZoneToUtc(event.eventDate, time.hour, time.minute);
+      const startsAt = utcStart ? utcStart.toISOString() : `${event.eventDate}T${hh}:${mm}:00-05:00`;
       const sourceSlug = event.externalId.startsWith("IMP-") ? "csv" : "admin";
       const source = await client.query<{ id: string }>(
         "SELECT id FROM event_sources WHERE slug = $1",
         [sourceSlug],
       );
+      // Manual/CSV imports stay draft until an operator clicks Publish.
+      // Approve only flips import_status — it does not publish to discovery.
       const inserted = await client.query<{ id: string }>(
         `INSERT INTO events (
            external_id, name, venue_id, starts_at, local_date, local_time_text, timezone,
@@ -627,7 +708,7 @@ export async function importDiscoveryEvents(user: AuthUser, events: ImportedEven
          ) VALUES (
            $1, $2, $3, $4::timestamptz, $5::date, $6, 'America/New_York',
            $7, $7, $8, $8, $9, $10, $11::timestamptz,
-           'discovery_ready', 'DISCOVERY_ONLY', $16::event_import_status, $12::text[], $13,
+           'draft', 'DISCOVERY_ONLY', $16::event_import_status, $12::text[], $13,
            $14, $15, $17, now(), now(), false
          )
          ON CONFLICT (external_id) DO UPDATE SET
@@ -649,9 +730,8 @@ export async function importDiscoveryEvents(user: AuthUser, events: ImportedEven
            last_seen_at = now(),
            last_synced_at = now(),
            discovery_status = CASE
-             WHEN events.discovery_status IN ('cancelled', 'expired') THEN events.discovery_status
-             WHEN events.discovery_status = 'bookable' THEN 'bookable'
-             ELSE 'discovery_ready'
+             WHEN events.discovery_status IN ('cancelled', 'expired', 'bookable', 'discovery_ready') THEN events.discovery_status
+             ELSE 'draft'
            END,
            updated_at = now()
          RETURNING id`,
@@ -671,7 +751,7 @@ export async function importDiscoveryEvents(user: AuthUser, events: ImportedEven
           event.wingmanCoverage,
           event.bookingStatus,
           event.internalNotes,
-          sourceSlug === "csv" ? "pending" : "approved",
+          "pending",
           source.rows[0]?.id ?? null,
         ],
       );

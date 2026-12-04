@@ -31,7 +31,7 @@ function sampleRow(overrides: Partial<AccountBookingRow> = {}): AccountBookingRo
     brand: null,
     receiptUrl: null,
     ...overrides,
-  };
+  } as AccountBookingRow;
 }
 
 describe("consumer account history", () => {
