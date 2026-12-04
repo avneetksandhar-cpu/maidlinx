@@ -228,6 +228,7 @@ export async function POST(request: Request) {
         String(body.eventId),
         photoUrl,
         photoUrl ? photoGeneration(photoUrl)?.toString() ?? null : null,
+        true,
       );
       return NextResponse.json({ ok: true, applied: committed.applied, superseded: !committed.applied });
     }

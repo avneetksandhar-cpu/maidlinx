@@ -15,9 +15,10 @@ import {
   setDirectoryVenueActive,
   setVenueGallery,
   setVenueLogo,
+  setVenuePhoto,
 } from "@/lib/events/directory";
 import { pinSavedVenue } from "@/lib/map/geocode";
-import { isUploadSeq, nextUploadSeq, photoGeneration } from "@/lib/storage/photo-generation";
+import { isUploadSeq, nextUploadSeq } from "@/lib/storage/photo-generation";
 import {
   deleteVenuePhotoObject,
   normalizeGalleryIndex,
@@ -193,16 +194,7 @@ export async function POST(request: Request) {
       const url = String(body.photoUrl ?? "").trim();
       if (!url) return jsonError("Paste a photo URL or upload a file.", 400);
       if (!validAssetUrl(url)) return jsonError("Photo URL must be http(s) or a /photos/ path.", 400);
-      const applied = await commitVenuePhoto(body.id!, url, photoGeneration(url)?.toString() ?? null);
-      if (!applied) {
-        const current = await getDirectoryVenue(body.id!);
-        return NextResponse.json({
-          ok: true,
-          superseded: true,
-          photoUrl: current?.hero_photo_url ? String(current.hero_photo_url) : url,
-          backend: "url",
-        });
-      }
+      await setVenuePhoto(body.id!, url);
       return NextResponse.json({ ok: true, photoUrl: url, backend: "url" });
     }
 

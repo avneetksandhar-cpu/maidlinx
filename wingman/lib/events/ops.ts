@@ -890,6 +890,7 @@ export async function setOperatorEventPhoto(
   eventId: string,
   photoUrl: string | null,
   seq: string | null = null,
+  force = false,
 ): Promise<{ applied: boolean }> {
   return withUserContext(user, async (client) => {
     const current = await client.query<{ id: string }>(
@@ -920,7 +921,8 @@ export async function setOperatorEventPhoto(
          updated_at = now()
        WHERE id = $1
          AND (
-           $2::text IS NULL
+           $5::boolean
+           OR $2::text IS NULL
            OR ($4::bigint IS NULL AND substring(COALESCE(image_url, '') from '/([0-9]{10,16})\\.') IS NULL)
            OR (
              $4::bigint IS NOT NULL
@@ -930,7 +932,7 @@ export async function setOperatorEventPhoto(
              )
            )
          )`,
-      [eventId, url, Boolean(url), generation],
+      [eventId, url, Boolean(url), generation, force],
     );
     if ((updated.rowCount ?? 0) === 0 && generation) return { applied: false };
     await writeAudit(client, {
