@@ -1,5 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Cormorant_Garamond, Inter } from "next/font/google";
+import { Suspense } from "react";
+import { HomeMenuProvider } from "@/components/layout/HomeMenu";
 import { QueryProvider } from "@/lib/query-provider";
 import "@/styles/globals.css";
 
@@ -45,7 +47,11 @@ export default function RootLayout({
   return (
     <html lang="en" className={`${inter.variable} ${cormorant.variable}`}>
       <body>
-        <QueryProvider>{children}</QueryProvider>
+        <QueryProvider>
+          <Suspense fallback={null}>
+            <HomeMenuProvider>{children}</HomeMenuProvider>
+          </Suspense>
+        </QueryProvider>
       </body>
     </html>
   );
