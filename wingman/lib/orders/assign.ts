@@ -2,6 +2,7 @@ import type { PoolClient } from "pg";
 import { writeAudit } from "@/lib/marketplace/audit";
 import { OUTSIDE_PAYMENT_ACTION } from "@/lib/bookings/admin";
 import { canAssignWingman, withinAvailability } from "@/lib/bookings/guard";
+import { OWNER_OPERATED_WINGMAN_ID, ownerExemptionAllowed } from "@/lib/bookings/owner-exemption";
 import { miamiCalendarDate, weekdayInZone } from "@/lib/events/timezone";
 import { getSql } from "@/lib/neon";
 import { profilePhotoVersion, staffProfilePhotoUrl } from "@/lib/profile/staff-photo";
@@ -61,7 +62,8 @@ export async function listAssignableWingmen(requestId: string): Promise<Assignab
     SELECT w.id, w.display_name, COALESCE(w.is_test_fixture, false) AS is_test_fixture
     FROM wingmen w
     JOIN wingman_screening s ON s.wingman_id = w.id
-    WHERE w.verification_status = 'verified'
+    WHERE w.id = ${OWNER_OPERATED_WINGMAN_ID}::uuid
+      AND w.verification_status = 'verified'
       AND s.bookable = true
       AND w.suspended_at IS NULL
       AND (
@@ -136,6 +138,7 @@ export async function listWingmanCandidates(requestId: string): Promise<WingmanC
   const people = (await sql`
     SELECT w.id, w.display_name, w.user_id, w.verification_status, w.suspended_at, w.public_hidden,
            COALESCE(w.is_test_fixture, false) AS is_test_fixture,
+           u.email AS account_email,
            s.bookable,
            (pr.photo_url IS NOT NULL AND btrim(pr.photo_url) <> '') AS has_photo,
            substring(pr.photo_url from ';seq=([0-9]{10,16});') AS photo_seq,
@@ -143,8 +146,12 @@ export async function listWingmanCandidates(requestId: string): Promise<WingmanC
     FROM wingmen w
     LEFT JOIN wingman_screening s ON s.wingman_id = w.id
     LEFT JOIN profiles pr ON pr.id = w.user_id
-    WHERE COALESCE(w.is_test_fixture, false) = false
-       OR ${fixtureBooking}::boolean
+    LEFT JOIN auth_users u ON u.id = w.user_id
+    WHERE w.id = ${OWNER_OPERATED_WINGMAN_ID}::uuid
+      AND (
+        COALESCE(w.is_test_fixture, false) = false
+        OR ${fixtureBooking}::boolean
+      )
     ORDER BY w.display_name
     LIMIT 200
   `) as Array<Record<string, unknown>>;
@@ -165,9 +172,11 @@ export async function listWingmanCandidates(requestId: string): Promise<WingmanC
         : null;
     let reason: string | null = null;
     if (person.suspended_at) reason = "Suspended";
+    else if (!ownerExemptionAllowed(id, String(person.account_email ?? ""))) reason = "Not available for assignment";
     else if (person.verification_status !== "verified" || person.bookable !== true) reason = "Incomplete approval";
     else if (person.is_test_fixture === true && !fixtureBooking) reason = "Test host — customer bookings need a real Wingman";
     else if (person.public_hidden === true && person.is_test_fixture !== true) reason = "Not available for assignment";
+    if (!reason && id !== OWNER_OPERATED_WINGMAN_ID) reason = "Not available for assignment";
     if (!reason) {
       const windows = (await sql`
         SELECT weekday, start_minute, end_minute FROM wingman_availability WHERE wingman_id = ${id}::uuid
@@ -218,8 +227,8 @@ export async function lockRealCapacity(client: PoolClient): Promise<void> {
 }
 
 /**
- * Admin assigns an already-verified bookable Wingman after payment.
- * Never flips verification_status — unverified hosts stay unverified.
+ * Admin assigns Anderson after payment, and only once he is verified and bookable.
+ * Every other Wingman is rejected. This never flips verification_status.
  */
 export async function assignWingmanAfterPay(
   client: PoolClient,
@@ -235,19 +244,25 @@ export async function assignWingmanAfterPay(
     verification_status: string;
     bookable: boolean | null;
     is_test_fixture: boolean;
+    account_email: string | null;
   }>(
     `SELECT w.id, w.display_name, w.verification_status, s.bookable,
-            COALESCE(w.is_test_fixture, false) AS is_test_fixture
+            COALESCE(w.is_test_fixture, false) AS is_test_fixture,
+            u.email AS account_email
      FROM wingmen w
      LEFT JOIN wingman_screening s ON s.wingman_id = w.id
+     LEFT JOIN auth_users u ON u.id = w.user_id
      WHERE w.id = $1::uuid
      LIMIT 1`,
     [wingmanId],
   );
   const row = host.rows[0];
   if (!row) throw new Error("That Wingman was not found.");
+  if (!ownerExemptionAllowed(row.id, row.account_email ?? "")) {
+    throw new Error("Only Anderson can be assigned, and only after his verification is complete.");
+  }
   if (row.verification_status !== "verified" || row.bookable !== true) {
-    throw new Error("Only a verified, bookable Wingman can be assigned. Verification is not changed by payment or assignment.");
+    throw new Error("Anderson is not verified and bookable yet. Assignment does not change verification.");
   }
 
   const booking = await client.query<{ id: string; status: string; is_test_fixture: boolean }>(

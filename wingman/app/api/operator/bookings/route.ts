@@ -6,6 +6,7 @@ import {
   createAdminBooking,
 } from "@/lib/bookings/admin-service";
 import { bookingSearchPattern, canCancelStatus, cancelRefundReminder, clampPage } from "@/lib/bookings/admin";
+import { OWNER_OPERATED_WINGMAN_ID } from "@/lib/bookings/owner-exemption";
 import { ageDeniedRefundCents, confirmBookingGate } from "@/lib/bookings/guard";
 import { planRefund, refundIdempotencyKey, refundOutcome } from "@/lib/payments/refund";
 import { assertRefundableTestPayment } from "@/lib/payments/refund-guard";
@@ -37,7 +38,8 @@ export async function GET(request: Request) {
       SELECT w.id, w.display_name
       FROM wingmen w
       JOIN wingman_screening s ON s.wingman_id = w.id
-      WHERE w.verification_status = 'verified'
+      WHERE w.id = ${OWNER_OPERATED_WINGMAN_ID}::uuid
+        AND w.verification_status = 'verified'
         AND s.bookable = true
         AND w.suspended_at IS NULL
         AND COALESCE(w.is_test_fixture, false) = false

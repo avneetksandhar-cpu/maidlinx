@@ -16,6 +16,7 @@ import { parseLocalTime, type ImportedEventRow } from "@/lib/marketplace/event-i
 import { normalizeInterest, type InterestInput } from "@/lib/marketplace/interest";
 import { getSql } from "@/lib/neon";
 import { CUSTOMER_CATALOG_PLACE_CATEGORIES } from "@/lib/places/catalog";
+import { ownerExemptionAllowed } from "@/lib/bookings/owner-exemption";
 
 export async function listPublicEvents() {
   const sql = getSql();
@@ -231,12 +232,20 @@ export async function transitionRequest(
 
     if (to === "routed") {
       if (!extra?.wingmanId) throw new Error("A verified Wingman is required to route.");
-      const wingman = await client.query<{ verification_status: string }>(
-        "SELECT verification_status FROM wingmen WHERE id = $1",
+      const wingman = await client.query<{ verification_status: string; bookable: boolean | null; account_email: string | null }>(
+        `SELECT w.verification_status, s.bookable, u.email AS account_email
+         FROM wingmen w
+         LEFT JOIN wingman_screening s ON s.wingman_id = w.id
+         LEFT JOIN auth_users u ON u.id = w.user_id
+         WHERE w.id = $1`,
         [extra.wingmanId],
       );
-      if (wingman.rows[0]?.verification_status !== "verified") {
-        throw new Error("Cannot route to an unverified Wingman.");
+      const host = wingman.rows[0];
+      if (!host || !ownerExemptionAllowed(extra.wingmanId, host.account_email ?? "")) {
+        throw new Error("Only Anderson can be assigned, and only after his verification is complete.");
+      }
+      if (host.verification_status !== "verified" || host.bookable !== true) {
+        throw new Error("Anderson is not verified and bookable yet. Assignment does not change verification.");
       }
       await client.query(
         `UPDATE booking_requests
