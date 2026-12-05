@@ -4,7 +4,7 @@ import { WingmanMark } from "@/components/brand/WingmanMark";
 import { useCartCount } from "@/lib/cart/use-cart";
 import { CalendarDays, Compass, Heart, Info, LifeBuoy, Menu, Moon, Search, ShoppingBag, UserRound, X } from "lucide-react";
 import Link from "next/link";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 type MenuHandlers = {
@@ -52,10 +52,13 @@ function hideFloatingLauncher(pathname: string) {
 
 export function HomeMenuProvider({ children }: { children: ReactNode }) {
   const pathname = usePathname();
-  const searchParams = useSearchParams();
   const router = useRouter();
   const [open, setOpen] = useState(false);
-  const likesTab = pathname.startsWith("/bookings") && searchParams.get("tab") === "likes";
+  const [likesTab, setLikesTab] = useState(false);
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    setLikesTab(pathname.startsWith("/bookings") && params.get("tab") === "likes");
+  }, [pathname]);
   const [handlers, setHandlersState] = useState<MenuHandlers>({});
   const [claimed, setClaimed] = useState(false);
   const claims = useRef(0);
