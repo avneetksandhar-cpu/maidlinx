@@ -1,3 +1,5 @@
+import { bookingPartyError } from "@/lib/catalog/guest-list";
+import { fixedPartySize, partySizeMismatch } from "@/lib/catalog/party-size";
 import {
   NIGHTCLUB_DRINKS,
   type CartItemInput,
@@ -7,6 +9,18 @@ import {
 
 export function isNightclubDrink(value: string | null | undefined): value is NightclubDrink {
   return Boolean(value && (NIGHTCLUB_DRINKS as readonly string[]).includes(value));
+}
+
+/** Plus-one gender only. Booker gender comes from the account profile, not the booking payload. */
+export function plusOneGenderError(
+  guestCount: number,
+  groupComposition: string | null | undefined,
+): string | null {
+  if (!Number.isInteger(guestCount) || guestCount < 2) return null;
+  if (groupComposition !== "man" && groupComposition !== "woman") {
+    return "Choose the gender of your plus-one.";
+  }
+  return null;
 }
 
 export function validateCartItem(item: CartItemInput, product: CatalogProduct | null): string | null {
@@ -19,11 +33,20 @@ export function validateCartItem(item: CartItemInput, product: CatalogProduct | 
         return "Choose one drink: Tequila, Vodka, or Cognac.";
       }
     }
+    const fixed = partySizeMismatch(product.slug, item.guestCount);
+    if (fixed) return fixed;
+    const party = bookingPartyError(item.guestCount, item.quantity ?? 1);
+    if (party) return party;
     if (product.maxGuests != null && item.guestCount > product.maxGuests) {
       return `${product.name} is limited to ${product.maxGuests} guests.`;
     }
     if (!Number.isInteger(item.guestCount) || item.guestCount < 1) {
       return "Guest count must be at least 1.";
+    }
+    // Nightclub and yacht are one person. Dinner and other categories choose 1 or 2.
+    if (fixedPartySize(product.slug) == null) {
+      const plusOne = plusOneGenderError(item.guestCount, item.groupComposition);
+      if (plusOne) return plusOne;
     }
     return null;
   }
