@@ -1,6 +1,7 @@
 "use client";
 
 import { BookingStepShell } from "@/components/booking-flow/BookingStepShell";
+import { PhotoFallback } from "@/components/ui/PhotoFallback";
 import { BookingSummary } from "@/components/booking-flow/BookingSummary";
 import { useStepGate } from "@/features/booking-flow/useStepGate";
 import { STEP_PATHS } from "@/lib/booking-flow/copy";
@@ -105,9 +106,8 @@ export function ConfirmScreen() {
       footerNote="You won’t be charged until your Wingman confirms."
     >
       {match ? (
-        <div className="overflow-hidden rounded-[16px]">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={match.imageUrl} alt={match.imageAlt} className="h-40 w-full object-cover" />
+        <div className="relative aspect-[3/4] overflow-hidden rounded-[16px] bg-[#111114]">
+          <PhotoFallback src={match.imageUrl || null} alt={match.imageAlt || "Wingman"} hideLabel />
         </div>
       ) : null}
       <div className="mt-6">

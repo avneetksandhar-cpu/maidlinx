@@ -34,7 +34,9 @@ export function SuccessScreen() {
   }, [patch, requestId]);
 
   const night = match ? formatNightLabel(match.localDate, match.localTimeText) : "Tonight";
-  const paid = status === "paid" || params.get("paid") === "1";
+  // Success URL must not mark paid — only webhook / request status does.
+  const paid = status === "paid";
+  const returnedFromCheckout = params.get("paid") === "1" || params.get("checkout") === "1";
 
   function addToCalendar() {
     if (!match) return;
@@ -64,7 +66,7 @@ export function SuccessScreen() {
         <div className="flex flex-1 flex-col px-6 pt-[max(48px,env(safe-area-inset-top))]">
           <WingmanLogo size={48} title="Wingman" />
           <h1 className="mt-8 text-[22px] font-medium tracking-[-0.02em]">
-            {paid ? "You’re in." : "Request saved."}
+            {paid ? "You’re in." : returnedFromCheckout ? "Payment processing." : "Request saved."}
           </h1>
           <p className="mt-3 text-[13px] leading-5 text-white/50">
             {match?.venueName || match?.name || "Miami"}

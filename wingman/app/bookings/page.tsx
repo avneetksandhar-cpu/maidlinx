@@ -2,7 +2,7 @@ import { BookingsScreen } from "@/features/bookings/components/BookingsScreen";
 import type { Metadata } from "next";
 
 export const metadata: Metadata = {
-  title: "Trips — Wingman",
+  title: "Bookings — Wingman",
 };
 
 export default function BookingsPage() {
