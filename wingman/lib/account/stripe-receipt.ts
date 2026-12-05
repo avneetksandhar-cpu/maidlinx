@@ -59,14 +59,14 @@ export async function persistReceiptHint(
   if (!args.checkoutSessionId && !args.paymentIntentId) return;
   await client.query(
     `UPDATE payments
-     SET card_last4 = COALESCE($3, card_last4),
-         card_brand = COALESCE($4, card_brand),
-         receipt_url = COALESCE($5, receipt_url),
-         stripe_customer_id = COALESCE($6, stripe_customer_id),
-         stripe_payment_intent_id = COALESCE($2, stripe_payment_intent_id),
+     SET card_last4 = COALESCE($3::text, card_last4),
+         card_brand = COALESCE($4::text, card_brand),
+         receipt_url = COALESCE($5::text, receipt_url),
+         stripe_customer_id = COALESCE($6::text, stripe_customer_id),
+         stripe_payment_intent_id = COALESCE($2::text, stripe_payment_intent_id),
          updated_at = now()
-     WHERE stripe_checkout_session_id = $1
-        OR ($2 IS NOT NULL AND stripe_payment_intent_id = $2)`,
+     WHERE stripe_checkout_session_id = $1::text
+        OR ($2::text IS NOT NULL AND stripe_payment_intent_id = $2::text)`,
     [
       args.checkoutSessionId,
       args.paymentIntentId,
@@ -79,7 +79,7 @@ export async function persistReceiptHint(
   if (args.userId && args.hint.customerId) {
     await client.query(
       `UPDATE profiles
-       SET stripe_customer_id = COALESCE(stripe_customer_id, $2),
+       SET stripe_customer_id = COALESCE(stripe_customer_id, $2::text),
            updated_at = now()
        WHERE id = $1`,
       [args.userId, args.hint.customerId],

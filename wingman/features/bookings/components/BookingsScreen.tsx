@@ -450,7 +450,7 @@ function BookingEventCard({ booking }: { booking: CustomerBooking }) {
               href={detailHref}
               className="mt-2 flex h-12 w-full items-center justify-center rounded-xl border border-white/15 text-sm font-semibold text-[#F6F1E7]"
             >
-              View Details
+              View booking
             </Link>
           </>
         ) : (
@@ -458,7 +458,7 @@ function BookingEventCard({ booking }: { booking: CustomerBooking }) {
             href={detailHref}
             className="mt-4 flex h-12 items-center justify-center rounded-xl bg-[#FF1478] text-sm font-semibold tracking-[0.08em] text-[#F6F1E7]"
           >
-            View Details
+            View booking
           </Link>
         )}
         {mapHref ? (
