@@ -1,0 +1,23 @@
+.wm-street-map.maplibregl-map {
+  font-family: inherit;
+  background: #0b1220;
+}
+
+.wm-street-map .maplibregl-ctrl-bottom-left {
+  bottom: 168px;
+  left: 8px;
+}
+
+.wm-street-map .maplibregl-ctrl-attrib {
+  background: rgba(7, 11, 20, 0.82);
+  color: rgba(246, 241, 231, 0.75);
+  font-size: 10px;
+}
+
+.wm-street-map .maplibregl-ctrl-attrib a {
+  color: #b7e4f5;
+}
+
+.wm-street-map .maplibregl-marker button {
+  cursor: pointer;
+}
