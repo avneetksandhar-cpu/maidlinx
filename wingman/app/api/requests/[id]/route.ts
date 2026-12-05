@@ -9,6 +9,8 @@ import {
 import { NIGHT_SERVICE_SOURCE, backupFromNightPlan } from "@/lib/marketplace/night-service";
 import { withUserContext } from "@/lib/db";
 
+const UUID = /^[0-9a-f-]{36}$/i;
+
 export const runtime = "nodejs";
 
 export async function GET(
@@ -18,16 +20,26 @@ export async function GET(
   const user = await requireSession();
   if (isResponse(user)) return user;
   const { id } = await context.params;
+  if (!UUID.test(id)) return jsonError("Request not found.", 404);
 
   try {
     const payload = await withUserContext(user, async (client) => {
+      // The database role bypasses RLS, so ownership is enforced here.
       const request = await client.query(
         `SELECT r.*, e.name AS event_name, e.external_id AS event_external_id,
                 e.official_source_url, e.discovery_status, e.venue_id
          FROM booking_requests r
          LEFT JOIN events e ON e.id = r.event_id
-         WHERE r.id = $1`,
-        [id],
+         WHERE r.id = $1
+           AND (
+             r.customer_id = $2
+             OR $3 IN ('admin', 'owner')
+             OR EXISTS (
+               SELECT 1 FROM wingmen w
+               WHERE w.id = r.assigned_wingman_id AND w.user_id = $2
+             )
+           )`,
+        [id, user.id, user.role],
       );
       if (!request.rows[0]) return null;
       const quotes = await client.query(

@@ -19,6 +19,7 @@ import {
   priceLabel,
   receiptHref,
 } from "@/features/bookings/model";
+import { moneyLabel } from "@/lib/bookings/purchased-terms";
 import { useLiveCatalog } from "@/lib/discover/live-catalog";
 import { bookingNeedsPayment } from "@/lib/orders/payment-state";
 import { cn } from "@/lib/utils";
@@ -34,7 +35,6 @@ import {
   Share2,
   Wallet,
 } from "lucide-react";
-import Image from "next/image";
 import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
@@ -68,6 +68,14 @@ type Booking = {
   paymentId?: string | null;
   eventId?: string | null;
   answers?: Array<{ label: string; value: string }>;
+  currency?: string | null;
+  refundedCents?: number | null;
+  included?: string | null;
+  meetingInstructions?: string | null;
+  wingmanPhotoUrl?: string | null;
+  wingmanBio?: string | null;
+  eventLatitude?: number | null;
+  eventLongitude?: number | null;
 };
 
 type Host = {
@@ -257,8 +265,8 @@ function BookingDetailInner() {
   const mapHref = booking
     ? meetingMapHref({
         venueAddress: booking.venueAddress,
-        venueLatitude: booking.venueLatitude,
-        venueLongitude: booking.venueLongitude,
+        venueLatitude: booking.venueLatitude ?? booking.eventLatitude,
+        venueLongitude: booking.venueLongitude ?? booking.eventLongitude,
       })
     : null;
   const canCalendar = Boolean(
@@ -303,10 +311,7 @@ function BookingDetailInner() {
       })
     : null;
   const payLabel = booking ? paymentStatusLabel(booking.paymentStatus) : null;
-  const dollars =
-    booking?.amountCents != null
-      ? (booking.amountCents / 100).toLocaleString("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 })
-      : "—";
+  const dollars = booking?.amountCents != null ? moneyLabel(booking.amountCents, booking.currency ?? "usd") : "—";
   const cancelled = Boolean(booking && ["cancelled", "refunded"].includes(booking.status));
   const statusTone =
     statusLabel === "Confirmed" || statusLabel === "Tonight" || statusLabel === "Wingman assigned"
@@ -433,7 +438,7 @@ function BookingDetailInner() {
                 </div>
                 <div className="mt-2 flex flex-wrap items-center gap-2">
                   <p className="text-2xl font-semibold tracking-[-0.03em]">
-                    {needsPay || paid || justPaid ? dollars : "—"}
+                    {needsPay || paid || justPaid || cancelled ? dollars : "—"}
                   </p>
                   {payLabel || needsPay || justPaid ? (
                     <span
@@ -449,6 +454,9 @@ function BookingDetailInner() {
                   ) : null}
                 </div>
                 {fare?.note ? <p className="mt-1 text-[11px] text-white/40">{fare.note}</p> : null}
+                {booking.refundedCents ? (
+                  <p className="mt-1 text-[11px] text-white/55">Refunded {moneyLabel(booking.refundedCents, booking.currency ?? "usd")}</p>
+                ) : null}
                 {!reservationConfirmed && paid ? (
                   <p className="mt-2 text-[11px] leading-4 text-white/40">
                     Payment received. Pending confirmation — not a venue-confirmed reservation yet.
@@ -479,31 +487,54 @@ function BookingDetailInner() {
               </div>
             ) : null}
 
-            {assigned ? (
+            {paid || cancelled || assigned ? (
               <div className="mt-5">
                 <p className="text-sm font-semibold">Assigned Wingman</p>
-                <div className="mt-3 flex items-center gap-3 rounded-2xl border border-white/10 bg-[#0D0D11] p-3">
-                  <Image
-                    src="/brand/logo.png"
-                    alt=""
-                    width={48}
-                    height={48}
-                    className="h-12 w-12 rounded-full border border-white/10 bg-white object-contain p-1"
-                  />
-                  <div className="min-w-0 flex-1">
-                    <p className="font-semibold">{assigned}</p>
-                    <p className="text-xs text-white/45">Assigned for this night</p>
+                {assigned ? (
+                  <div className="mt-3 rounded-2xl border border-white/10 bg-[#0D0D11] p-3">
+                    <div className="flex items-center gap-3">
+                      {booking.wingmanPhotoUrl ? (
+                        <img src={booking.wingmanPhotoUrl} alt="" className="h-12 w-12 rounded-full object-cover" />
+                      ) : (
+                        <span className="flex h-12 w-12 items-center justify-center rounded-full bg-white/10 text-sm font-semibold">
+                          {assigned.slice(0, 1)}
+                        </span>
+                      )}
+                      <div className="min-w-0 flex-1">
+                        <p className="font-semibold">{assigned}</p>
+                        <p className="text-xs text-white/45">Assigned for this night</p>
+                      </div>
+                      <Link
+                        href={`/chat?request=${encodeURIComponent(booking.id)}`}
+                        className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-white/15 px-3 text-sm font-semibold text-[#FF6FA6]"
+                      >
+                        <MessageCircle size={14} />
+                        Contact
+                      </Link>
+                    </div>
+                    {booking.wingmanBio ? <p className="mt-3 text-sm leading-6 text-white/70">{booking.wingmanBio}</p> : null}
                   </div>
-                  <Link
-                    href={`/chat?request=${encodeURIComponent(booking.id)}`}
-                    className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-white/15 px-3 text-sm font-semibold text-[#FF6FA6]"
-                  >
-                    <MessageCircle size={14} />
-                    Contact
-                  </Link>
-                </div>
+                ) : (
+                  <p className="mt-3 rounded-2xl border border-white/10 bg-[#0D0D11] p-4 text-sm text-white/70">
+                    {cancelled ? "No Wingman was assigned." : "Wingman assignment pending."}
+                  </p>
+                )}
               </div>
             ) : null}
+
+            <div className="mt-4 rounded-2xl border border-white/10 bg-[#0D0D11] p-4">
+              <p className="text-sm font-semibold">What this booking includes</p>
+              <p className="mt-2 text-sm leading-6 text-white/70">
+                {booking.included?.trim() ||
+                  "The Wingman experience at the price you paid. Extra food, drinks, and venue purchases are separate unless listed here."}
+              </p>
+            </div>
+            <div className="mt-3 rounded-2xl border border-white/10 bg-[#0D0D11] p-4">
+              <p className="text-sm font-semibold">Meeting instructions</p>
+              <p className="mt-2 text-sm leading-6 text-white/70">
+                {booking.meetingInstructions?.trim() || "Meeting instructions will show here when they are saved on this booking."}
+              </p>
+            </div>
 
             <div className="mt-4 overflow-hidden rounded-2xl border border-white/10 bg-[#0D0D11]">
               <button
@@ -596,7 +627,7 @@ function BookingDetailInner() {
                 className="flex aspect-square flex-col items-center justify-center gap-2 rounded-2xl border border-white/15 bg-[#0D0D11] px-2 text-center text-[11px] font-semibold text-white"
               >
                 <Headset size={20} className="text-[#FF1478]" />
-                Contact Concierge
+                Support
               </Link>
             </div>
 
