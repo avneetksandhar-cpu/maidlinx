@@ -5,7 +5,7 @@ import {
   AVATAR_SOURCE_MAX_BYTES,
 } from "@/lib/profile/avatar-bytes";
 import { prepareStoredImage } from "@/lib/storage/prepare-image";
-import { readCustomerAvatar, saveCustomerAvatar } from "@/lib/profile/store";
+import { readCustomerAvatar, readCustomerProfile, saveCustomerAvatar } from "@/lib/profile/store";
 
 export const runtime = "nodejs";
 
@@ -55,6 +55,10 @@ export async function POST(request: Request) {
   try {
     const saved = await saveCustomerAvatar(user.id, assessed.kind, bytes);
     if (!saved) return jsonError("Could not save your photo.", 503);
+    if (!("photoUrl" in saved)) {
+      const current = await readCustomerProfile(user);
+      return NextResponse.json({ photoUrl: current.photoUrl, superseded: true });
+    }
     return NextResponse.json({ photoUrl: saved.photoUrl });
   } catch {
     return jsonError("Could not save your photo.", 503);

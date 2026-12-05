@@ -113,6 +113,10 @@ export type CanonicalEvent = {
   mergedIntoId: string | null;
   primarySourceSlug: SourceSlug | null;
   sourceVerifiedAt: Date | null;
+  featured?: boolean;
+  featureRank?: number | null;
+  demandLabel?: string | null;
+  demandSource?: string | null;
 };
 
 export type SourceRecord = {

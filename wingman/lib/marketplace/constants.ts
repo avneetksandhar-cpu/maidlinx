@@ -35,6 +35,8 @@ export const REQUEST_STATUSES = [
   "accepted",
   "payment_pending",
   "paid",
+  "awaiting_wingman_assignment",
+  "wingman_assigned",
   "confirmed",
   "in_progress",
   "completed",
