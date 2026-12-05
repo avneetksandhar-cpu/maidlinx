@@ -10,10 +10,13 @@ type EventHit = {
   starts_at: string;
   venue_name: string | null;
   experience_category: string | null;
+  photo_url?: string | null;
 };
 
+type CustomerHit = { id: string; displayName?: string | null; name?: string | null; email?: string | null; photoUrl?: string | null };
+
 const FIELD =
-  "h-11 w-full min-w-0 max-w-full rounded-xl border border-white/15 bg-[#05070b] px-3 text-[16px] text-white outline-none placeholder:text-white/30 focus:border-[#FF2D78]/70";
+  "h-11 w-full min-w-0 max-w-full rounded-xl border border-white/15 bg-[#05070b] px-3 text-[16px] text-white outline-none placeholder:text-white/30 focus:border-[#3EC6FF]/70";
 
 function miami(value: string): string {
   const date = new Date(value);
@@ -29,6 +32,8 @@ function miami(value: string): string {
 
 export function AddBookingModal({ onClose, onCreated }: { onClose: () => void; onCreated: (requestId: string) => void }) {
   const [customerEmail, setCustomerEmail] = useState("");
+  const [customerId, setCustomerId] = useState("");
+  const [customers, setCustomers] = useState<CustomerHit[]>([]);
   const [eventQuery, setEventQuery] = useState("");
   const [events, setEvents] = useState<EventHit[]>([]);
   const [eventId, setEventId] = useState("");
@@ -44,6 +49,21 @@ export function AddBookingModal({ onClose, onCreated }: { onClose: () => void; o
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [done, setDone] = useState("");
+
+  useEffect(() => {
+    const handle = window.setTimeout(() => {
+      const needle = customerEmail.trim();
+      if (needle.length < 2 || customerId) {
+        setCustomers([]);
+        return;
+      }
+      void fetch(`/api/operator/users?q=${encodeURIComponent(needle)}&pageSize=6`, { cache: "no-store" })
+        .then((response) => (response.ok ? response.json() : { users: [] }))
+        .then((payload: { users?: CustomerHit[] }) => setCustomers(payload.users ?? []))
+        .catch(() => setCustomers([]));
+    }, 250);
+    return () => window.clearTimeout(handle);
+  }, [customerEmail, customerId]);
 
   useEffect(() => {
     const handle = window.setTimeout(() => {
@@ -93,14 +113,15 @@ export function AddBookingModal({ onClose, onCreated }: { onClose: () => void; o
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           action: "create",
-          customerEmail: customerEmail.trim(),
+          customerEmail: customerId ? undefined : customerEmail.trim(),
+          customerId: customerId || undefined,
           eventId,
           startsAt: startIso,
           groupSize: Number(groupSize),
           paymentState: "pending",
         }),
       });
-      const payload = (await response.json()) as { error?: string; requestId?: string; totalCents?: number };
+      const payload = (await response.json()) as { error?: string; requestId?: string; totalCents?: number; paymentState?: string; status?: string };
       if (!response.ok || !payload.requestId) {
         setError(payload.error ?? "That booking could not be created.");
         return;
@@ -108,7 +129,11 @@ export function AddBookingModal({ onClose, onCreated }: { onClose: () => void; o
       const total = payload.totalCents
         ? (payload.totalCents / 100).toLocaleString("en-US", { style: "currency", currency: "USD" })
         : "";
-      setDone(total ? `Booking saved. Amount ${total} from the listing price.` : "Booking saved.");
+      const state =
+        payload.paymentState === "received_outside" || payload.status === "awaiting_wingman_assignment"
+          ? "Awaiting confirmation."
+          : "Awaiting payment. No card was charged.";
+      setDone(total ? `Booking saved. Amount ${total}. ${state}` : `Booking saved. ${state}`);
       onCreated(payload.requestId);
     } catch {
       setError("That booking could not be created.");
@@ -119,7 +144,7 @@ export function AddBookingModal({ onClose, onCreated }: { onClose: () => void; o
 
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center overflow-y-auto bg-black/70 sm:items-start sm:p-8" role="dialog" aria-modal="true" aria-label="Add booking">
-      <form onSubmit={(event) => void submit(event)} className="w-full max-w-xl rounded-t-2xl border border-white/10 bg-[#101622] p-5 text-white sm:rounded-2xl">
+      <form onSubmit={(event) => void submit(event)} className="max-h-[92dvh] w-full max-w-xl overflow-y-auto rounded-t-2xl border border-[#7EC8FF]/30 bg-[#082E58] p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] text-white sm:rounded-2xl">
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
             <h2 className="text-[20px] font-semibold">Add booking</h2>
@@ -136,13 +161,41 @@ export function AddBookingModal({ onClose, onCreated }: { onClose: () => void; o
           Customer
           <input
             value={customerEmail}
-            onChange={(event) => setCustomerEmail(event.target.value)}
+            onChange={(event) => {
+              setCustomerEmail(event.target.value);
+              setCustomerId("");
+            }}
             type="email"
             required
             placeholder="customer@email.com"
             className={`${FIELD} mt-1`}
           />
         </label>
+        {customers.length > 0 ? (
+          <ul className="mt-2 max-h-40 space-y-1 overflow-y-auto">
+            {customers.map((person) => (
+              <li key={person.id}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCustomerId(person.id);
+                    setCustomerEmail(person.email || person.name || "");
+                    setCustomers([]);
+                  }}
+                  className="flex min-h-11 w-full items-center gap-2 rounded-lg border border-[#7EC8FF]/20 px-2 py-1 text-left"
+                >
+                  <span className="h-10 w-10 overflow-hidden rounded-full bg-[#123A62]">
+                    {person.photoUrl ? <img src={person.photoUrl} alt="" className="h-full w-full object-cover" /> : null}
+                  </span>
+                  <span className="min-w-0">
+                    <span className="block truncate text-[14px] font-medium">{person.name || person.displayName || "Customer"}</span>
+                    <span className="block truncate text-[12px] text-white/45">{person.email}</span>
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        ) : null}
 
         <label className="mt-3 block text-[12px] font-medium text-white/60">
           Event or venue
@@ -162,8 +215,11 @@ export function AddBookingModal({ onClose, onCreated }: { onClose: () => void; o
               <button
                 type="button"
                 onClick={() => chooseEvent(hit)}
-                className={`w-full rounded-lg border px-3 py-2 text-left text-[13px] ${eventId === hit.id ? "border-[#FF2D78]/70 bg-[#FF2D78]/10" : "border-white/10 bg-white/[0.03]"}`}
+                className={`flex min-h-11 w-full items-center gap-2 rounded-lg border px-2 py-1 text-left text-[13px] ${eventId === hit.id ? "border-[#3EC6FF]/70 bg-[#1A56F0]/20" : "border-[#7EC8FF]/20 bg-white/[0.03]"}`}
               >
+                <span className="h-10 w-10 shrink-0 overflow-hidden rounded-lg bg-[#123A62]">
+                  {hit.photo_url ? <img src={hit.photo_url} alt="" className="h-full w-full object-cover" /> : null}
+                </span>
                 <span className="font-medium">{hit.name}</span>
                 <span className="text-white/45">
                   {" "}
@@ -198,11 +254,11 @@ export function AddBookingModal({ onClose, onCreated }: { onClose: () => void; o
           )}
         </label>
 
-        {error ? <p className="mt-3 rounded-lg border border-[#FF2D78]/40 bg-[#FF2D78]/10 px-3 py-2 text-sm text-[#ff9bbd]">{error}</p> : null}
+        {error ? <p className="mt-3 rounded-lg border border-[#C46B86]/40 bg-[#C46B86]/15 px-3 py-2 text-sm text-[#F3B4C4]">{error}</p> : null}
         {done ? <p className="mt-3 rounded-lg border border-emerald-300/30 bg-emerald-300/10 px-3 py-2 text-sm text-emerald-100">{done}</p> : null}
 
         <div className="mt-4 flex flex-col gap-2">
-          <button type="submit" disabled={busy || Boolean(done)} className="h-12 rounded-xl bg-[#FF2D78] text-[16px] font-semibold text-white disabled:opacity-50">
+          <button type="submit" disabled={busy || Boolean(done)} className="h-12 rounded-xl bg-gradient-to-r from-[#3EC6FF] to-[#1A56F0] text-[16px] font-semibold text-white disabled:opacity-50">
             {busy ? "Saving…" : "Save booking"}
           </button>
           <button type="button" onClick={onClose} className="h-11 rounded-xl border border-white/15 text-[14px] text-white/70">
