@@ -11,12 +11,12 @@ export async function GET() {
       mode: null,
       error: env.error,
       blocker:
-        "Stripe test keys are not configured. Add NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY (pk_test_), STRIPE_SECRET_KEY (sk_test_ or rk_test_), and STRIPE_WEBHOOK_SECRET (whsec_) to .env.local. Live keys are rejected. Payment has not succeeded.",
+        "Stripe is not configured for this environment. Preview needs pk_test_ / sk_test_|rk_test_ / whsec_ with ENABLE_LIVE_PAYMENTS unset or false. Production live needs pk_live_ / sk_live_|rk_live_ / whsec_ with ENABLE_LIVE_PAYMENTS=true.",
     });
   }
   return NextResponse.json({
     configured: true,
     mode: env.value.mode,
-    publishablePrefix: env.value.publishableKey.slice(0, 7),
+    publishablePrefix: env.value.publishableKey.slice(0, 8),
   });
 }
