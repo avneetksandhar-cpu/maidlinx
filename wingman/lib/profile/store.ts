@@ -1,7 +1,8 @@
 import type { PoolClient } from "pg";
 import type { AuthUser } from "@/lib/auth/types";
 import { getPool } from "@/lib/db";
-import { dataUrlToBytes, toDataUrl, type StoredImageKind } from "@/lib/profile/avatar-bytes";
+import { dataUrlToBytes, toDataUrl, withDataUrlSeq, type StoredImageKind } from "@/lib/profile/avatar-bytes";
+import { isUploadSeq, nextUploadSeq } from "@/lib/storage/photo-generation";
 import { planProfileUpdate, type ProfileWrite } from "@/lib/profile/fields";
 import { missingRequiredProfileFields, type RequiredProfileField } from "@/lib/profile/required";
 
@@ -290,17 +291,30 @@ export async function saveCustomerAvatar(
   userId: string,
   kind: StoredImageKind,
   bytes: Uint8Array,
-): Promise<{ photoUrl: string } | null> {
-  const dataUrl = toDataUrl(kind, bytes);
+  seqInput?: string | null,
+): Promise<{ photoUrl: string } | { superseded: true } | null> {
+  const seq = seqInput && isUploadSeq(seqInput) ? seqInput : nextUploadSeq();
+  const dataUrl = withDataUrlSeq(toDataUrl(kind, bytes), seq);
   return withProfile(userId, async (client, columns) => {
     if (!columns.has("photo_url")) return null;
     const touch = columns.has("updated_at") ? ", updated_at = now()" : "";
+    // Predicate matches shouldCommitProfilePhoto: a legacy photo has no seq and may be replaced.
     const updated = await client.query<{ updated_at: string | Date | null }>(
-      `UPDATE profiles SET photo_url = $2::text${touch} WHERE id = $1 RETURNING ${columns.has("updated_at") ? "updated_at" : "id AS updated_at"}`,
-      [userId, dataUrl],
+      `UPDATE profiles SET photo_url = $2::text${touch}
+       WHERE id = $1
+         AND (
+           substring(COALESCE(photo_url, '') from ';seq=([0-9]{10,16});') IS NULL
+           OR substring(photo_url from ';seq=([0-9]{10,16});')::bigint <= $3::bigint
+         )
+       RETURNING ${columns.has("updated_at") ? "updated_at" : "id AS updated_at"}`,
+      [userId, dataUrl, seq],
     );
+    if ((updated.rowCount ?? 0) === 0) {
+      const exists = await client.query(`SELECT 1 FROM profiles WHERE id = $1`, [userId]);
+      if (!exists.rows[0]) return null;
+      return { superseded: true };
+    }
     const stamp = updated.rows[0]?.updated_at;
-    if (!stamp && updated.rowCount === 0) return null;
     const version = stamp instanceof Date ? stamp.getTime() : stamp ? Date.parse(String(stamp)) : Date.now();
     return { photoUrl: `/api/account/avatar?v=${Number.isFinite(version) ? version : Date.now()}` };
   });
