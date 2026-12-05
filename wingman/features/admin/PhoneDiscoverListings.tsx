@@ -10,6 +10,7 @@ import {
   type VenuePlaceCategory,
 } from "@/lib/admin/venue-categories";
 import { categoryRate, customTotalCents, presentListingPrice } from "@/lib/catalog/pricing";
+import { useLiveCatalog } from "@/lib/discover/live-catalog";
 import { fixedPartySize } from "@/lib/catalog/party-size";
 import { nextUploadSeq } from "@/lib/storage/photo-generation";
 import { isoToEasternTime } from "@/lib/events/phase2";
@@ -24,7 +25,7 @@ type EditorTarget = { kind: "venue" | "event"; id: string | null };
 type PendingDelete = { kind: "venue" | "event"; id: string; name: string; linked: number };
 
 const inputClass =
-  "h-12 w-full rounded-xl border border-white/10 bg-[#161C2A] px-3 text-[16px] text-white outline-none placeholder:text-white/30 focus:border-[#FF2D78]";
+  "h-12 w-full rounded-xl border border-white/10 bg-[#082E58] px-3 text-[16px] text-white outline-none placeholder:text-white/30 focus:border-[#3EC6FF]";
 
 function str(value: unknown): string {
   return value == null ? "" : String(value);
@@ -91,8 +92,23 @@ function eventPresented(event: Row) {
   });
 }
 
+const catalogBySlug: Record<string, number> = {};
+
 function eventPriceText(event: Row): string {
-  return dollarsText(eventPresented(event).cents);
+  const slug = str(event.experience_category);
+  const raw = event.experience_price_cents == null ? null : Number(event.experience_price_cents);
+  const locked = event.admin_locked_fields;
+  const fare = slug === "nightlife" ? "nightclub" : slug;
+  return dollarsText(
+    presentListingPrice({
+      slug,
+      experiencePriceCents: Number.isFinite(raw) ? raw : null,
+      priceType: event.price_type,
+      maxGuests: event.max_guests == null ? 2 : Number(event.max_guests),
+      catalogPriceCents: catalogBySlug[fare] ?? null,
+      explicitOverride: Array.isArray(locked) && locked.includes("experiencePrice"),
+    }).cents,
+  );
 }
 
 function eventDollars(event: Row): string {
@@ -242,6 +258,20 @@ export function PhoneDiscoverListings({ mode = "all" }: { mode?: "all" | "venues
   const [pendingDelete, setPendingDelete] = useState<PendingDelete | null>(null);
   const [busy, setBusy] = useState(false);
   const [eventFilter, setEventFilter] = useState<"upcoming" | "drafts" | "past">("upcoming");
+  const [, setCatalogTick] = useState(0);
+  useLiveCatalog(() => {
+    void fetch("/api/catalog", { cache: "no-store" })
+      .then(async (response) => (response.ok ? response.json() : null))
+      .then((payload: { products?: Array<{ slug?: string; priceCents?: number }> } | null) => {
+        if (!payload) return;
+        for (const key of Object.keys(catalogBySlug)) delete catalogBySlug[key];
+        for (const product of payload.products ?? []) {
+          if (product.slug && product.priceCents) catalogBySlug[product.slug] = Number(product.priceCents);
+        }
+        setCatalogTick((tick) => tick + 1);
+      })
+      .catch(() => undefined);
+  });
 
   async function reload() {
     const [eventsResponse, directoryResponse] = await Promise.all([
@@ -254,6 +284,14 @@ export function PhoneDiscoverListings({ mode = "all" }: { mode?: "all" | "venues
     if (!eventsResponse.ok || !directoryResponse.ok) throw new Error("Listings could not load.");
     const eventsPayload = (await eventsResponse.json()) as { events?: Row[] };
     const directoryPayload = (await directoryResponse.json()) as { venues?: Row[] };
+    const catalogResponse = await fetch("/api/catalog", { cache: "no-store" });
+    if (catalogResponse.ok) {
+      const catalog = (await catalogResponse.json()) as { products?: Array<{ slug?: string; priceCents?: number }> };
+      for (const key of Object.keys(catalogBySlug)) delete catalogBySlug[key];
+      for (const product of catalog.products ?? []) {
+        if (product.slug && product.priceCents) catalogBySlug[product.slug] = Number(product.priceCents);
+      }
+    }
     setEvents(Array.isArray(eventsPayload.events) ? eventsPayload.events : []);
     setVenues(Array.isArray(directoryPayload.venues) ? directoryPayload.venues : []);
   }
@@ -427,7 +465,7 @@ export function PhoneDiscoverListings({ mode = "all" }: { mode?: "all" | "venues
   }
 
   return (
-    <div className="mx-auto min-h-dvh w-full max-w-[920px] overflow-x-hidden bg-[#070B14] pb-8 text-[#F7F4EF]" data-admin-discover>
+    <div className="mx-auto min-h-dvh w-full max-w-[920px] overflow-x-hidden bg-transparent pb-8 text-[#F7F4EF]" data-admin-discover>
       <ListingSwitch />
       <div className="flex items-center justify-between gap-3 px-4 pt-4">
         <h1 className="text-[28px] font-semibold leading-none tracking-[-0.03em]">{mode === "venues" ? "Venues" : "Events"}</h1>
@@ -435,7 +473,7 @@ export function PhoneDiscoverListings({ mode = "all" }: { mode?: "all" | "venues
           <button
             type="button"
             onClick={() => openEditor({ kind: "venue", id: null })}
-            className="inline-flex h-11 shrink-0 items-center rounded-full bg-[#FF2D78] px-3.5 text-[13px] font-semibold text-white"
+            className="inline-flex h-11 shrink-0 items-center rounded-full bg-gradient-to-r from-[#3EC6FF] to-[#1A56F0] px-3.5 text-[13px] font-semibold text-white"
           >
             + Add Venue
           </button>
@@ -448,7 +486,7 @@ export function PhoneDiscoverListings({ mode = "all" }: { mode?: "all" | "venues
           onChange={(event) => setQuery(event.target.value)}
           placeholder={mode === "venues" ? "Search venues" : "Search listings"}
           aria-label="Search listings"
-          className="h-11 w-full rounded-xl border border-white/10 bg-[#141A26] pl-10 pr-3 text-[16px] outline-none placeholder:text-white/35 focus:border-[#FF2D78]"
+          className="h-11 w-full rounded-xl border border-white/10 bg-[#0A3E72] pl-10 pr-3 text-[16px] outline-none placeholder:text-white/35 focus:border-[#3EC6FF]"
         />
       </div>
       {error ? <p className="mx-4 mt-3 text-sm text-rose-200">{error}</p> : null}
@@ -461,7 +499,7 @@ export function PhoneDiscoverListings({ mode = "all" }: { mode?: "all" | "venues
           <button
             type="button"
             onClick={() => openEditor({ kind: "venue", id: null })}
-            className="inline-flex h-9 shrink-0 items-center rounded-full bg-[#FF2D78] px-3.5 text-[13px] font-semibold text-white"
+            className="inline-flex h-9 shrink-0 items-center rounded-full bg-gradient-to-r from-[#3EC6FF] to-[#1A56F0] px-3.5 text-[13px] font-semibold text-white"
           >
             + Add Venue
           </button>
@@ -506,7 +544,7 @@ export function PhoneDiscoverListings({ mode = "all" }: { mode?: "all" | "venues
                     }}
                     footer={
                       status === "Published" ? (
-                        <a href={`/venues/${id}`} className="inline-flex h-11 items-center text-[13px] font-semibold text-[#FF2D78]">
+                        <a href={`/venues/${id}`} className="inline-flex h-11 items-center text-[13px] font-semibold text-[#8FD0FF]">
                           Customer preview
                         </a>
                       ) : null
@@ -525,7 +563,7 @@ export function PhoneDiscoverListings({ mode = "all" }: { mode?: "all" | "venues
           <button
             type="button"
             onClick={() => openEditor({ kind: "event", id: null })}
-            className="inline-flex h-11 shrink-0 items-center rounded-full bg-[#FF2D78] px-3.5 text-[13px] font-semibold text-white"
+            className="inline-flex h-11 shrink-0 items-center rounded-full bg-gradient-to-r from-[#3EC6FF] to-[#1A56F0] px-3.5 text-[13px] font-semibold text-white"
           >
             + Add Event
           </button>
@@ -543,7 +581,7 @@ export function PhoneDiscoverListings({ mode = "all" }: { mode?: "all" | "venues
               type="button"
               aria-pressed={eventFilter === key}
               onClick={() => setEventFilter(key)}
-              className={`h-11 shrink-0 rounded-full px-3.5 text-[13px] font-medium ${eventFilter === key ? "bg-[#FF2D78] text-white" : "border border-white/15 bg-[#141A26] text-white/70"}`}
+              className={`h-11 shrink-0 rounded-full px-3.5 text-[13px] font-medium ${eventFilter === key ? "bg-gradient-to-r from-[#3EC6FF] to-[#1A56F0] text-white" : "border border-white/15 bg-[#0A3E72] text-white/70"}`}
             >
               {label}
             </button>
@@ -637,7 +675,7 @@ export function PhoneDiscoverListings({ mode = "all" }: { mode?: "all" | "venues
             </p>
             <div className="mt-4 flex gap-3">
               <button type="button" disabled={busy} onClick={() => setPendingDelete(null)} className="h-12 flex-1 rounded-xl border border-white/20 text-[15px] font-semibold">Cancel</button>
-              <button type="button" disabled={busy} onClick={() => void confirmDelete()} className="h-12 flex-1 rounded-xl bg-[#FF2D78] text-[15px] font-semibold text-white disabled:opacity-50">
+              <button type="button" disabled={busy} onClick={() => void confirmDelete()} className="h-12 flex-1 rounded-xl bg-gradient-to-r from-[#3EC6FF] to-[#1A56F0] text-[15px] font-semibold text-white disabled:opacity-50">
                 {busy ? "Saving…" : "Archive"}
               </button>
             </div>
@@ -684,7 +722,7 @@ function ListingCard({
   footer?: ReactNode;
 }) {
   return (
-    <article className="min-w-0 rounded-2xl border border-white/10 bg-[#121826] p-2.5">
+    <article className="min-w-0 rounded-2xl border border-white/10 bg-[#0B4C86]/75 p-2.5">
       <div className={`relative overflow-hidden rounded-xl border border-white/10 ${photoClass}`}>
         <PhotoFallback src={photo || null} alt={photo ? name : ""} label={name} tone={tone} hideLabel eager />
       </div>
@@ -857,13 +895,13 @@ function SheetFrame({
             <button type="submit" name="intent" value="draft" disabled={busy} className="h-12 flex-1 rounded-xl border border-white/20 text-[15px] font-semibold disabled:opacity-50">
               {busy ? busyLabel : error ? "Retry draft" : "Save draft"}
             </button>
-            <button type="submit" name="intent" value="publish" disabled={busy} className="h-12 flex-[1.3] rounded-xl bg-[#FF2D78] text-[15px] font-semibold text-white disabled:opacity-50">
+            <button type="submit" name="intent" value="publish" disabled={busy} className="h-12 flex-[1.3] rounded-xl bg-gradient-to-r from-[#3EC6FF] to-[#1A56F0] text-[15px] font-semibold text-white disabled:opacity-50">
               {busy ? busyLabel : error ? "Retry" : "Publish"}
             </button>
           </div>
         ) : (
           <>
-            <button type="submit" name="intent" value="save" disabled={busy} className="h-12 w-full rounded-xl bg-[#FF2D78] text-[16px] font-semibold text-white disabled:opacity-50">
+            <button type="submit" name="intent" value="save" disabled={busy} className="h-12 w-full rounded-xl bg-gradient-to-r from-[#3EC6FF] to-[#1A56F0] text-[16px] font-semibold text-white disabled:opacity-50">
               {busy ? busyLabel : error ? "Retry" : "Save changes"}
             </button>
             <p className="mt-2 text-center text-[12px] text-white/45">Published changes appear in the app</p>
@@ -895,7 +933,7 @@ function Toggle({ on, onChange, disabled }: { on: boolean; onChange: (value: boo
         aria-label="Published"
         disabled={disabled}
         onClick={() => onChange(!on)}
-        className={`relative h-7 w-12 rounded-full transition ${on ? "bg-[#FF2D78]" : "bg-white/20"}`}
+        className={`relative h-7 w-12 rounded-full transition ${on ? "bg-gradient-to-r from-[#3EC6FF] to-[#1A56F0]" : "bg-white/20"}`}
       >
         <span className={`absolute top-0.5 h-6 w-6 rounded-full bg-white shadow transition ${on ? "left-[22px]" : "left-0.5"}`} />
       </button>
@@ -1558,7 +1596,7 @@ function EventEditor({
               <input id="event-music" value={musicGenre} onChange={(change) => setMusicGenre(change.target.value)} className={inputClass} />
             </Field>
             <label className="flex min-h-11 items-center gap-2 text-[14px]">
-              <input type="checkbox" checked={bookingsOpen} onChange={(change) => setBookingsOpen(change.target.checked)} className="h-5 w-5 accent-[#FF2D78]" />
+              <input type="checkbox" checked={bookingsOpen} onChange={(change) => setBookingsOpen(change.target.checked)} className="h-5 w-5 accent-[#1A56F0]" />
               Accepting new bookings
             </label>
             {slots.length > 0 ? (
@@ -1572,7 +1610,7 @@ function EventEditor({
               </div>
             ) : null}
             {event ? (
-              <a href={`/admin/events/${str(event.id)}?step=times`} className="inline-flex h-11 items-center text-[14px] font-semibold text-[#FF2D78]">
+              <a href={`/admin/events/${str(event.id)}?step=times`} className="inline-flex h-11 items-center text-[14px] font-semibold text-[#8FD0FF]">
                 Edit extra dates and times
               </a>
             ) : (

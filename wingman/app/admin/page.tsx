@@ -1,4 +1,4 @@
-import { OperatorDashboard } from "@/features/operator/components/OperatorDashboard";
+import { PhoneDashboard } from "@/features/admin/PhoneDashboard";
 import type { Metadata } from "next";
 
 export const metadata: Metadata = {
@@ -6,5 +6,5 @@ export const metadata: Metadata = {
 };
 
 export default function AdminPage() {
-  return <OperatorDashboard />;
+  return <PhoneDashboard />;
 }
