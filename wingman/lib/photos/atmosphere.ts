@@ -217,6 +217,9 @@ export function atmosphereForEvent(input: {
   if (/dine|dinner|restaurant|steak|table/.test(hay)) {
     return pickFrom(["dining", "dining_interior", "social_table"], input.id);
   }
+  if (/yacht|boat|marina|cruise/.test(hay)) {
+    return mustPhoto("miami-night");
+  }
   if (/hip-?hop|rap/.test(hay)) {
     return pickFrom(["nightlife_energy", "club_interior"], input.id);
   }
@@ -251,6 +254,11 @@ export function atmosphereForPlanOption(kind: "best_match" | "luxury" | "backup"
   if (kind === "luxury") return mustPhoto("dining-room");
   if (kind === "backup") return HERO_PHOTO;
   return mustPhoto("nightlife-crowd");
+}
+
+export function isAtmosphereSrc(src: string | null | undefined): boolean {
+  const path = String(src ?? "").split("?")[0];
+  return ATMOSPHERE_PHOTOS.some((photo) => photo.src === path);
 }
 
 export function atmosphereCopyIsSafe(value: string): boolean {

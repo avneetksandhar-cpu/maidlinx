@@ -88,7 +88,7 @@ export function DiscoverScreen({
             onClick={() => setMusic("")}
             className={cn(
               "shrink-0 rounded-full px-3 py-1 text-[12px]",
-              music === "" ? "bg-white text-black" : "bg-white/8 text-white/65",
+              music === "" ? "bg-[#FF2B8A] text-white" : "bg-white/8 text-white/65",
             )}
           >
             Music
@@ -100,7 +100,7 @@ export function DiscoverScreen({
               onClick={() => setMusic(music === item ? "" : item)}
               className={cn(
                 "shrink-0 rounded-full px-3 py-1 text-[12px]",
-                music === item ? "bg-white text-black" : "bg-white/8 text-white/65",
+                music === item ? "bg-[#FF2B8A] text-white" : "bg-white/8 text-white/65",
               )}
             >
               {item}

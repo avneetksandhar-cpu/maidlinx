@@ -1,16 +1,59 @@
 import { NextResponse } from "next/server";
 import { jsonError } from "@/lib/api/http";
+import { getCurrentUser } from "@/lib/auth/server";
+import { isOperator } from "@/lib/auth/permissions";
 import { eventShowsBookWithWingman } from "@/lib/marketplace/offers";
 import { mapPublicEvent } from "@/lib/marketplace/queries";
+import { getCatalogPriceMap } from "@/lib/catalog/service";
 import { getPublicEvent, listBookableOffers } from "@/lib/marketplace/service";
+import { calendarDate, scheduleFromVisit, visitForCustomer } from "@/lib/events/customer-visit";
+import { venueBookingEvent, venueIdFromBooking } from "@/lib/venues/open-booking";
 
 export const runtime = "nodejs";
+
+function coordinate(value: unknown): number | null {
+  const number = Number(value);
+  return Number.isFinite(number) ? number : null;
+}
+
+function textOrNull(value: unknown): string | null {
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+    return trimmed || null;
+  }
+  if (typeof value === "number" || typeof value === "boolean" || typeof value === "bigint") return String(value);
+  return null;
+}
 
 export async function GET(
   _request: Request,
   context: { params: Promise<{ id: string }> },
 ) {
   const { id } = await context.params;
+  const openVenueId = venueIdFromBooking(id);
+  if (id.startsWith("venue-")) {
+    if (!openVenueId) return jsonError("Event not found.", 404);
+    try {
+      const event = await venueBookingEvent(openVenueId);
+      if (!event) return jsonError("Event not found.", 404);
+      const visit = await visitForCustomer({
+        venueId: openVenueId,
+        category: event.experienceCategory,
+        bookingMode: "open",
+      });
+      return NextResponse.json(
+        {
+          event: { ...event, visit, schedule: scheduleFromVisit(visit) },
+          availableWingmen: [],
+          availableWingmanCount: 0,
+          offers: [],
+        },
+        { headers: { "Cache-Control": "no-store" } },
+      );
+    } catch {
+      return jsonError("Event is unavailable right now.", 503);
+    }
+  }
   let row;
   try {
     row = await getPublicEvent(id);
@@ -18,12 +61,17 @@ export async function GET(
     return jsonError("Event is unavailable right now.", 503);
   }
   if (!row) return jsonError("Event not found.", 404);
-  if (
-    !["discovery_ready", "bookable"].includes(String(row.discovery_status)) ||
-    String(row.import_status ?? "approved") !== "approved" ||
-    row.merged_into_id ||
-    row.stale
-  ) {
+  const viewer = await getCurrentUser();
+  const operator = Boolean(viewer && isOperator(viewer));
+  const discovery = String(row.discovery_status ?? "");
+  const published = discovery === "discovery_ready" || discovery === "bookable";
+  const customerVisible =
+    published &&
+    String(row.import_status ?? "approved") === "approved" &&
+    !row.merged_into_id &&
+    !row.stale;
+  // Drafts stay off Discover. A signed-in admin can open the booking steps to check a saved slot.
+  if ((!customerVisible && !operator) || row.merged_into_id || row.stale || discovery === "cancelled" || discovery === "expired") {
     return jsonError("Event not found.", 404);
   }
   const bookable = eventShowsBookWithWingman({
@@ -48,8 +96,31 @@ export async function GET(
   } catch {
     return jsonError("Event is unavailable right now.", 503);
   }
+  const timeText = textOrNull(row.local_time_text);
+  const visit = await visitForCustomer({
+    venueId: textOrNull(row.venue_id),
+    category: textOrNull(row.experience_category) ?? textOrNull(row.category),
+    sourceSlug: textOrNull(row.source_slug),
+    name: textOrNull(row.name),
+    eventId: textOrNull(row.id) ?? "",
+    localDate: calendarDate(row.local_date),
+    localTimeText: timeText,
+    timeTba: row.time_tba === true || row.time_tba === "true" || /tbd|tba|unknown/i.test(timeText ?? ""),
+    scheduleStatus: textOrNull(row.schedule_status),
+    bookingMode: textOrNull(row.booking_mode),
+    availability: row.availability,
+    availabilityRules: row.availability_rules,
+  });
   return NextResponse.json({
-    event: mapPublicEvent(row, bookable),
+    event: {
+      ...mapPublicEvent(row, bookable, await getCatalogPriceMap()),
+      maxGuests: row.max_guests == null ? null : Number(row.max_guests),
+      latitude: coordinate(row.latitude) ?? coordinate(row.venue_latitude),
+      longitude: coordinate(row.longitude) ?? coordinate(row.venue_longitude),
+      address: textOrNull(row.address) ?? textOrNull(row.venue_address),
+      visit,
+      schedule: scheduleFromVisit(visit),
+    },
     availableWingmen: marks,
     availableWingmanCount: new Set(marks.map((item) => String(item.wingman_id))).size,
     offers: offers.map((offer) => ({
@@ -74,5 +145,5 @@ export async function GET(
         specialties: offer.specialties,
       },
     })),
-  });
+  }, { headers: { "Cache-Control": "no-store" } });
 }

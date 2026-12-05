@@ -3,7 +3,9 @@ import { isHappeningNow, isHappeningToday, matchesWhen } from "@/lib/events/filt
 import { wallTimeInZoneToUtc } from "@/lib/events/timezone";
 import type { CanonicalEvent } from "@/lib/events/types";
 import { expandCartItems } from "@/lib/cart/expand";
+import { normalizePartyItem } from "@/lib/catalog/party-size";
 import { experienceLabel, platformTakeCents, validateCartItem } from "@/lib/catalog/rules";
+import { groupCountReady } from "@/lib/search/survey";
 import { PLATFORM_TAKE_NOTES, type CartItemInput, type CatalogProduct } from "@/lib/catalog/types";
 
 function product(partial: Partial<CatalogProduct> & Pick<CatalogProduct, "slug" | "name" | "priceCents">): CatalogProduct {
@@ -17,7 +19,7 @@ function product(partial: Partial<CatalogProduct> & Pick<CatalogProduct, "slug" 
     active: true,
     sortOrder: 1,
     ...partial,
-  };
+  } as CatalogProduct;
 }
 
 function item(partial: Partial<CartItemInput> = {}): CartItemInput {
@@ -81,17 +83,45 @@ describe("Wingman Experience cart rules", () => {
     expect(validateCartItem(item({ drinkOption: "Tequila" }), nightclub)).toBeNull();
   });
 
-  it("caps dinner at 2 guests", () => {
+  it("allows dinner for 1 guest or 2 guests and asks who the plus-one is", () => {
     const dinner = product({ slug: "dinner", name: "Dinner", priceCents: 45_000, maxGuests: 2 });
-    expect(validateCartItem(item({ catalogSlug: "dinner", guestCount: 3, experienceName: "Dinner" }), dinner)).toMatch(
-      /2 guests/i,
+    expect(validateCartItem(item({ catalogSlug: "dinner", guestCount: 1, experienceName: "Dinner" }), dinner)).toBeNull();
+    expect(
+      validateCartItem(item({ catalogSlug: "dinner", guestCount: 2, groupComposition: "woman", experienceName: "Dinner" }), dinner),
+    ).toBeNull();
+    expect(validateCartItem(item({ catalogSlug: "dinner", guestCount: 2, experienceName: "Dinner" }), dinner)).toMatch(
+      /plus-one/i,
     );
-    expect(validateCartItem(item({ catalogSlug: "dinner", guestCount: 2, experienceName: "Dinner" }), dinner)).toBeNull();
+    const kept = normalizePartyItem(
+      item({ catalogSlug: "dinner", guestCount: 1, experienceName: "Dinner" }),
+    );
+    expect(kept.adjusted).toBe(false);
+    expect(kept.item.guestCount).toBe(1);
+    expect(
+      groupCountReady({ experienceType: "dinner", groupSize: "1", groupCount: 1, plusOneGender: "" }),
+    ).toBe(true);
+    expect(
+      groupCountReady({ experienceType: "dinner", groupSize: "2", groupCount: 2, plusOneGender: "woman" }),
+    ).toBe(true);
   });
 
-  it("allows yacht at the catalog price without a drink", () => {
+  it("requires nightclub and yacht bookings for 1 person", () => {
+    const nightclub = product({ slug: "nightclub", name: "Nightclub", priceCents: 50_000 });
+    expect(
+      validateCartItem(item({ catalogSlug: "nightclub", guestCount: 2, drinkOption: "Tequila" }), nightclub),
+    ).toMatch(/1 person/i);
     const yacht = product({ slug: "yacht", name: "Yacht", priceCents: 40_000 });
-    expect(validateCartItem(item({ catalogSlug: "yacht", experienceName: "Yacht" }), yacht)).toBeNull();
+    expect(validateCartItem(item({ catalogSlug: "yacht", guestCount: 2, experienceName: "Yacht" }), yacht)).toMatch(
+      /1 person/i,
+    );
+    const forcedYacht = normalizePartyItem(
+      item({ catalogSlug: "yacht", guestCount: 2, groupComposition: "woman", experienceName: "Yacht" }),
+    ).item;
+    expect(forcedYacht.guestCount).toBe(1);
+    expect(forcedYacht.groupComposition).toBeNull();
+    expect(validateCartItem(forcedYacht, yacht)).toBeNull();
+    expect(validateCartItem(item({ catalogSlug: "yacht", guestCount: 1, experienceName: "Yacht" }), yacht)).toBeNull();
+    expect(groupCountReady({ experienceType: "yacht", groupSize: "1", groupCount: 1, plusOneGender: "" })).toBe(true);
     expect(experienceLabel(yacht, item({ catalogSlug: "yacht" }))).toBe("Yacht");
   });
 

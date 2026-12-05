@@ -31,7 +31,7 @@ function event(partial: Partial<PublicEvent> & Pick<PublicEvent, "id" | "name" |
     imageUrl: null,
     imageAttribution: null,
     ...partial,
-  };
+  } as PublicEvent;
 }
 
 describe("Plan My Night itinerary", () => {
