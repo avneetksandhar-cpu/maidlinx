@@ -845,7 +845,7 @@ export function MobileEventEditor({ mode, eventId }: { mode: "create" | "edit"; 
                     aria-pressed={selected}
                     disabled={locked && count === "2"}
                     onClick={() => patch({ maxGuests: count })}
-                    className={`h-14 rounded-2xl border text-[16px] font-semibold ${selected ? "border-[#FF2D78] bg-[#FF2D78] text-white" : "border-white/15 text-white"} disabled:opacity-40`}
+                    className={`h-14 rounded-2xl border text-[16px] font-semibold ${selected ? "border-[#3EC6FF] bg-gradient-to-r from-[#3EC6FF] to-[#1A56F0] text-white" : "border-white/15 text-white"} disabled:opacity-40`}
                   >
                     {count === "1" ? "1 guest" : "2 guests"}
                   </button>
@@ -875,7 +875,7 @@ export function MobileEventEditor({ mode, eventId }: { mode: "create" | "edit"; 
             Dates & times
           </button>
           {str(record?.import_status) !== "approved" ? (
-            <button type="button" disabled={busy} onClick={() => void runAction("approve")} className="h-12 w-full rounded-xl border border-[#FF2D78] text-[15px] font-semibold text-[#ffd0e4] disabled:opacity-50">
+            <button type="button" disabled={busy} onClick={() => void runAction("approve")} className="h-12 w-full rounded-xl border border-[#3EC6FF] text-[15px] font-semibold text-[#ffd0e4] disabled:opacity-50">
               Approve import
             </button>
           ) : null}
